@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0C">
+<meta name="apple-mobile-web-app-title" content="社長領収書">
+<title>社長カード領収書</title>
+<!-- 2026-12-23 NASH 社長カード領収書 送信画面（むんぶ「証憑アップロード」をもとに Claude 作成）
+     ほかの証憑アプリと取り違えないよう、黒×金の配色・「社長専用」の帯・送り先の常時表示にしている。 -->
+<style>
+  :root {
+    --bg: #0B0B0C; --panel: #17161A; --panel2: #201E22; --ink: #F6EEDB; --sub: #B9AE95;
+    --gold: #D4AF37; --gold2: #F1D77E; --goldink: #1A1407; --line: #3A3426; --red: #FF6B5E;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  section { display: none; min-height: 100%; }
+  body[data-state="idle"] #idle, body[data-state="camera"] #camera, body[data-state="review"] #review,
+  body[data-state="done"] #done, body[data-state="error"] #error { display: flex; }
+
+  /* 社長専用の帯（どの画面でも上に出す。カメラ画面では半透明） */
+  .band {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 8px;
+    padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+    background: repeating-linear-gradient(135deg, var(--gold) 0 14px, #B8912A 14px 28px);
+    color: var(--goldink); font-weight: 800; letter-spacing: .12em; font-size: .95rem; text-align: center;
+  }
+  .band svg { width: 18px; height: 18px; flex: none; }
+
+  .center { flex-direction: column; align-items: center; text-align: center; padding: 0 22px 40px; gap: 18px; }
+  .crest {
+    margin-top: 26px; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center;
+    border: 3px solid var(--gold); color: var(--gold); font-size: 2.2rem; font-weight: 800;
+    box-shadow: 0 0 0 6px rgba(212,175,55,.12);
+  }
+  h1 { margin: 0; font-size: 1.9rem; line-height: 1.3; letter-spacing: .04em; }
+  h1 .gold { color: var(--gold2); }
+  .card-tag {
+    display: inline-block; border: 1px solid var(--gold); color: var(--gold2); border-radius: 999px;
+    padding: 4px 12px; font-size: .85rem; letter-spacing: .08em;
+  }
+  .dest {
+    width: 100%; max-width: 420px; border: 1px solid var(--line); background: var(--panel); border-radius: 14px;
+    padding: 12px 14px; text-align: left; font-size: .92rem; line-height: 1.6; color: var(--sub);
+  }
+  .dest b { color: var(--ink); }
+  .shoot {
+    width: 100%; max-width: 420px; border: 0; border-radius: 22px; padding: 24px 16px;
+    background: linear-gradient(180deg, var(--gold2), var(--gold)); color: var(--goldink);
+    font: inherit; font-size: 1.4rem; font-weight: 800; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    box-shadow: 0 8px 24px rgba(212,175,55,.25);
+  }
+  .shoot svg { width: 34px; height: 34px; }
+  .hint { margin: 0; font-size: .95rem; line-height: 1.75; color: var(--sub); }
+  .warn-box { max-width: 420px; font-size: .85rem; line-height: 1.6; color: var(--sub); }
+  .warn-box b { color: var(--gold2); }
+  .link { border: 0; background: none; color: var(--gold2); font: inherit; font-size: .95rem; text-decoration: underline; cursor: pointer; padding: 6px; }
+  .notice { font-size: .9rem; color: var(--red); line-height: 1.6; text-align: center; margin: 0; }
+  .notice:empty { display: none; }
+
+  /* カメラ */
+  #camera { position: fixed; inset: 0; background: #000; color: #fff; flex-direction: column; }
+  #camera video { flex: 1; width: 100%; object-fit: cover; min-height: 0; }
+  #camera .band { position: absolute; left: 0; right: 0; top: 0; opacity: .92; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .12s; }
+  #flash.on { opacity: .7; transition: none; }
+  .cam-top { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 44px); display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 14px; }
+  .cam-count { font-size: 1.1rem; font-weight: 700; text-shadow: 0 1px 3px #000; }
+  .cam-quality { font-size: .8rem; opacity: .85; text-shadow: 0 1px 3px #000; }
+  .cam-quality.warn { color: #FFD27A; opacity: 1; }
+  .cam-close { border: 0; background: rgba(255,255,255,.18); color: #fff; font: inherit; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+  .cam-guide { position: absolute; left: 10%; right: 10%; top: 22%; bottom: 26%; border: 2px dashed rgba(212,175,55,.8); border-radius: 12px; pointer-events: none; }
+  .cam-bottom { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 16px 18px calc(env(safe-area-inset-bottom) + 16px); background: #000; }
+  .last-thumb { width: 54px; height: 54px; object-fit: cover; border-radius: 10px; border: 2px solid var(--gold); }
+  .shutter { width: 78px; height: 78px; border-radius: 50%; border: 5px solid var(--gold); background: #fff; cursor: pointer; }
+  .shutter:active { transform: scale(.94); }
+  .cam-done { justify-self: end; border: 0; border-radius: 14px; background: var(--gold); color: var(--goldink); font: inherit; font-weight: 800; padding: 12px 16px; cursor: pointer; }
+  .cam-done:disabled { opacity: .4; }
+  .cam-native { text-align: center; padding: 0 0 calc(env(safe-area-inset-bottom) + 8px); background: #000; }
+  .cam-native .link { color: #fff; font-size: .85rem; }
+
+  /* 確認画面 */
+  #review { flex-direction: column; }
+  .rv-head { padding: 14px 16px 6px; }
+  .rv-head h2 { margin: 0; font-size: 1.3rem; }
+  .rv-head small { color: var(--sub); font-size: .85rem; }
+  .cards { flex: 1; padding: 8px 16px 230px; display: flex; flex-direction: column; gap: 12px; }
+  .card { display: grid; grid-template-columns: 92px 1fr; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 10px; }
+  .card.error { border-color: var(--red); }
+  .thumb { position: relative; width: 92px; height: 120px; border-radius: 10px; overflow: hidden; background: var(--panel2); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .thumb .pdf { width: 100%; height: 100%; display: grid; place-items: center; font-weight: 800; color: var(--gold2); }
+  .thumb .st { position: absolute; left: 4px; bottom: 4px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--goldink); color: var(--gold2); border: 0; font: inherit; font-weight: 800; }
+  .thumb .st svg { width: 16px; height: 16px; }
+  .card.error .st { background: var(--red); color: #fff; cursor: pointer; }
+  .del { position: absolute; right: 3px; top: 3px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 1rem; cursor: pointer; }
+  .fields { display: flex; flex-direction: column; gap: 6px; }
+  .fields label { font-size: .8rem; color: var(--sub); }
+  .fields .num { font-size: .85rem; font-weight: 800; color: var(--gold2); }
+  .fields textarea {
+    width: 100%; min-height: 72px; resize: vertical; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel2); color: var(--ink); font: inherit; font-size: 1rem; line-height: 1.5; padding: 8px 10px;
+  }
+  .fields select {
+    width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); color: var(--ink);
+    font: inherit; font-size: 1rem; padding: 9px 10px; appearance: auto;
+  }
+  .rv-dock {
+    position: fixed; left: 0; right: 0; bottom: 0; background: rgba(11,11,12,.96); border-top: 2px solid var(--gold);
+    padding: 12px 16px calc(env(safe-area-inset-bottom) + 12px); display: flex; flex-direction: column; gap: 10px;
+  }
+  .dock-dest { font-size: .82rem; color: var(--sub); text-align: center; }
+  .dock-dest b { color: var(--gold2); }
+  .rv-row { display: flex; gap: 10px; }
+  .more { flex: none; border: 2px solid var(--gold); background: transparent; color: var(--gold2); font: inherit; font-weight: 800; border-radius: 16px; padding: 0 16px; cursor: pointer; }
+  .submit { flex: 1; border: 0; border-radius: 16px; background: linear-gradient(180deg, var(--gold2), var(--gold)); color: var(--goldink); font: inherit; font-weight: 800; font-size: 1.05rem; padding: 16px 10px; cursor: pointer; }
+  .submit:disabled { opacity: .5; }
+
+  #done .mark, #error .mark { margin-top: 40px; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; border: 3px solid var(--gold); color: var(--gold2); }
+  #error .mark { border-color: var(--red); color: var(--red); }
+  .mark svg { width: 44px; height: 44px; }
+  .pill { border: 0; border-radius: 999px; background: var(--gold); color: var(--goldink); font: inherit; font-weight: 800; font-size: 1.1rem; padding: 14px 28px; cursor: pointer; }
+  .mini-spin { width: 16px; height: 16px; border-radius: 50%; border: 3px solid rgba(212,175,55,.25); border-top-color: var(--gold); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .mini-spin { animation-duration: 3s; } }
+</style>
+</head>
+<body data-state="idle" data-k="<?= key ?>">
+
+<section id="idle" class="center">
+  <div class="band" style="margin:0 -22px;align-self:stretch"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18l-1.5-9-4.5 4-3-7-3 7-4.5-4z"/></svg>社長専用</div>
+  <div class="crest" aria-hidden="true">社</div>
+  <h1><span class="gold">社長カード</span>の<br>領収書を送る</h1>
+  <span class="card-tag">PRESIDENT CARD 専用</span>
+  <div class="dest">送り先：<b>NASH 経理</b>（社長領収書フォルダ）<br>撮った写真は、カードの明細と照らして経理が仕訳に添付します。</div>
+  <button class="shoot" id="start" type="button" aria-label="撮影をはじめる">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/>
+    </svg>
+    撮影する
+  </button>
+  <p class="hint">シャッターを続けて押せば何枚でも撮れます。<br>撮り終わったら「完了」を押してください。</p>
+  <button class="link" id="pick" type="button">撮った写真から選ぶ</button>
+  <p class="notice" id="camNotice"></p>
+  <p class="warn-box"><b>社長カード以外の領収書</b>（現金・立替・ほかのカード）は、この画面では送らないでください。</p>
+</section>
+
+<section id="camera" aria-label="連続撮影">
+  <div class="band"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18l-1.5-9-4.5 4-3-7-3 7-4.5-4z"/></svg>社長カード 領収書</div>
+  <video id="video" playsinline muted autoplay></video>
+  <div id="flash"></div>
+  <div class="cam-top">
+    <div>
+      <div class="cam-count" id="camCount">0枚</div>
+      <div class="cam-quality" id="camQuality"></div>
+    </div>
+    <button class="cam-close" id="camClose" type="button">閉じる</button>
+  </div>
+  <div class="cam-guide" aria-hidden="true"></div>
+  <div class="cam-bottom">
+    <img class="last-thumb" id="lastThumb" alt="" hidden>
+    <button class="shutter" id="shutter" type="button" aria-label="シャッター"></button>
+    <button class="cam-done" id="camDone" type="button" disabled>完了</button>
+  </div>
+  <div class="cam-native"><button class="link" id="useNative" type="button">長い領収書・A4はスマホのカメラで撮る</button></div>
+</section>
+
+<section id="review">
+  <div class="band"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18l-1.5-9-4.5 4-3-7-3 7-4.5-4z"/></svg>社長カード 領収書</div>
+  <div class="rv-head">
+    <h2 id="rvTitle">0枚</h2>
+    <small>メモは任意です。会食なら「だれと・何人」を書いてもらえると助かります</small>
+  </div>
+  <div class="cards" id="cards"></div>
+  <div class="rv-dock">
+    <p class="notice" id="notice"></p>
+    <div class="dock-dest">送り先：<b>NASH 経理 ／ 社長領収書</b></div>
+    <div class="rv-row">
+      <button class="more" id="more" type="button">＋ 撮る</button>
+      <button class="submit" id="submit" type="button">送る</button>
+    </div>
+    <button class="link" id="pick2" type="button">撮った写真から追加する</button>
+  </div>
+</section>
+
+<section id="done" class="center" aria-live="polite">
+  <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  <h1 id="doneTitle">送信しました</h1>
+  <p class="hint">社長領収書フォルダに保存しました。<br>あとは経理が明細と照らして添付します。</p>
+  <button class="pill" id="again" type="button">続けて撮る</button>
+</section>
+
+<section id="error" class="center" aria-live="assertive">
+  <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg></div>
+  <h1>完了の連絡ができませんでした</h1>
+  <p class="hint">写真は届いています。電波のよい場所で、もう一度押してください。</p>
+  <button class="pill" id="retryFinish" type="button">もう一度押す</button>
+</section>
+
+<input id="cam" type="file" accept="image/*" capture="environment" hidden>
+<input id="lib" type="file" accept="image/*,application/pdf" multiple hidden>
+<script>
+  /* ===== 設定 =====
+     Apps Script から開いたとき：合言葉はサーバーが body の data-k に埋め込む。
+     外部（GitHub Pages など）に置くとき：api にウェブアプリのURLを入れ、合言葉は URL の ?k= で渡す。 */
+  var INJECTED_KEY = document.body.getAttribute('data-k') || '';
+  var CONFIG = {
+    api: 'https://script.google.com/macros/s/AKfycbyqBEJT_qCobxiHw-eO16jnL1jlMHbPYAVXsW8eRFaib4A5XNQ7tPg4kPBU74I7BIaS/exec', // Apps Script内では使わず、GitHub Pagesから開いたときの送り先
+    key: (INJECTED_KEY.indexOf('<' + '?') === 0 ? '' : INJECTED_KEY) || new URLSearchParams(location.search).get('k') || ''
+  };
+
+  /* LINEなどアプリ内ブラウザでは画面内カメラが使えないことがある → 通常カメラに切り替える */
+  var UA = navigator.userAgent || '';
+  var IN_LINE = /\bLine\//i.test(UA);
+  var IN_APP = IN_LINE || /FBAN|FBAV|Instagram|MicroMessenger/i.test(UA);
+  if (IN_LINE && !/[?&]openExternalBrowser=1/.test(location.search)) {
+    try { var u0 = new URL(location.href); u0.searchParams.set('openExternalBrowser', '1'); location.replace(u0.toString()); } catch (e) {}
+  }
+  var lastError = '', camFailed = false;
+
+  var MIN_PIXELS = 3870000;
+  /* 勘定科目（任意）。わからなければ空のままでよい */
+  var ACCOUNTS = ['会議費', '交際費', '旅費交通費', '消耗品費', '通信費', '新聞図書費', '支払手数料', '福利厚生費', '研修費', '広告宣伝費', '車両費', '地代家賃', '雑費', 'わからない'];
+  var ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  var $ = function (id) { return document.getElementById(id); };
+  var items = [];   // {key, uid, file, url, status, fileId, removed, memo, tries}
+  var seq = 0, active = 0, finishing = false;
+  var FINISH_WAIT_MS = 10000;
+  var PARALLEL = 3, MAX_TRIES = 3, RETRY_WAIT_MS = [0, 3000, 8000], UPLOAD_TIMEOUT_MS = 120000;
+  var parallelNow = PARALLEL, okStreak = 0;
+  var JPEG_QUALITY = 0.8, A4_200DPI_PIXELS = 3868706, TARGET_PIXELS = 3880000, MAX_DECODE_PIXELS = 50000000;
+  var stream = null, imageCapture = null;
+
+  function setState(s) { document.body.dataset.state = s; window.scrollTo(0, 0); }
+  if (IN_APP) $('camNotice').textContent = 'LINEなどのアプリ内で開いています。撮影はスマホのカメラで1枚ずつになります。連続で撮るときは、メニューの「ブラウザで開く」を選んでください。';
+  function live() { return items.filter(function (i) { return !i.removed; }); }
+
+  /* ===== サーバー呼び出し（Apps Script内なら google.script.run、外部なら fetch） ===== */
+  var inGas = typeof google !== 'undefined' && google.script && google.script.run;
+  function api(action, body) {
+    body.k = CONFIG.key;
+    if (inGas) {
+      return new Promise(function (resolve, reject) {
+        var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) {
+          var er = new Error((e && e.message) || '送信できませんでした');
+          er.temporary = !/合言葉|送れます|大きすぎ|取り消せません/.test(er.message);
+          reject(er);
+        });
+        if (action === 'upload') r.uploadReceipt(body);
+        else if (action === 'delete') r.deleteUpload(body.k, body.id);
+        else r.finishBatch(body.k, body.items);
+      });
+    }
+    if (!CONFIG.api) return Promise.reject(new Error('送り先のURLが設定されていません'));
+    body.action = action;
+    var ctl = (action === 'upload' && window.AbortController) ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, UPLOAD_TIMEOUT_MS) : null;
+    return fetch(CONFIG.api, {
+      method: 'POST', body: JSON.stringify(body), credentials: 'omit',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        try { return JSON.parse(t); }
+        catch (e) { var er = new Error('サーバーが混み合っています（' + r.status + '）'); er.temporary = true; throw er; }
+      });
+    }, function (e) {
+      var er = new Error(e && e.name === 'AbortError' ? '時間がかかりすぎました' : '電波が不安定です'); er.temporary = true; throw er;
+    }).then(function (j) {
+      if (timer) clearTimeout(timer);
+      if (!j.ok) throw new Error(j.error || '送信できませんでした');
+      return j;
+    }, function (e) { if (timer) clearTimeout(timer); throw e; });
+  }
+
+  /* ===== ボタン ===== */
+  $('start').onclick = openCamera;
+  $('more').onclick = openCamera;
+  $('pick').onclick = function () { $('lib').click(); };
+  $('pick2').onclick = function () { $('lib').click(); };
+  $('camClose').onclick = function () { closeCamera(); setState(live().length ? 'review' : 'idle'); render(); };
+  $('camDone').onclick = function () { closeCamera(); setState('review'); render(); };
+  $('shutter').onclick = shutter;
+  $('useNative').onclick = function () { closeCamera(); $('cam').click(); };
+  $('cam').onchange = function (e) { take(e.target); };
+  $('lib').onchange = function (e) { take(e.target); };
+  $('submit').onclick = finish;
+  $('retryFinish').onclick = finish;
+  $('again').onclick = function () { reset(); openCamera(); };
+  window.addEventListener('beforeunload', function (e) {
+    var s = document.body.dataset.state;
+    if (live().length && (s === 'review' || s === 'camera')) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  /* ===== 連続撮影（画面内カメラ） ===== */
+  function openCamera() {
+    if (IN_APP || camFailed || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('cam').click(); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } }, audio: false })
+      .then(function (s) {
+        stream = s;
+        var track = s.getVideoTracks()[0], caps = null;
+        try { caps = track.getCapabilities ? track.getCapabilities() : null; } catch (e) {}
+        if (caps && caps.width && caps.height) return track.applyConstraints({ width: caps.width.max, height: caps.height.max }).catch(function () {}).then(function () { return track; });
+        return track;
+      }).then(function (track) {
+        imageCapture = ('ImageCapture' in window) ? new ImageCapture(track) : null;
+        $('video').srcObject = stream;
+        return $('video').play();
+      }).then(function () {
+        setState('camera'); updateCamCount(); showQuality();
+      }).catch(function () {
+        camFailed = true; closeCamera();
+        var msg = 'この画面では連続撮影カメラが使えませんでした。もう一度「撮影する」を押すと、スマホのカメラが開きます。';
+        if (live().length) { setState('review'); render(); $('notice').textContent = msg.replace('「撮影する」', '「＋ 撮る」'); }
+        else { setState('idle'); $('camNotice').textContent = msg; }
+      });
+  }
+  function closeCamera() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; imageCapture = null; }
+  function showQuality() {
+    var v = $('video'), q = $('camQuality'), px = v.videoWidth * v.videoHeight;
+    if (imageCapture) { q.textContent = '高画質で撮影します'; q.className = 'cam-quality'; return; }
+    if (!px) { q.textContent = ''; return; }
+    var man = Math.round(px / 10000);
+    q.textContent = px < MIN_PIXELS ? '約' + man + '万画素：長い領収書は下の「スマホのカメラ」で' : '約' + man + '万画素';
+    q.className = px < MIN_PIXELS ? 'cam-quality warn' : 'cam-quality';
+  }
+  function shutter() {
+    var f = $('flash'); f.classList.add('on'); setTimeout(function () { f.classList.remove('on'); }, 60);
+    if (navigator.vibrate) navigator.vibrate(25);
+    var p = imageCapture ? imageCapture.takePhoto().catch(function () { return grabFrame(); }) : grabFrame();
+    p.then(function (blob) {
+      if (!blob) return;
+      addFiles([new File([blob], 'camera_' + Date.now() + '.jpg', { type: blob.type || 'image/jpeg' })]);
+      var t = $('lastThumb'); t.src = items[items.length - 1].url; t.hidden = false;
+      updateCamCount();
+    });
+  }
+  function grabFrame() {
+    var v = $('video'), c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    return new Promise(function (resolve) { c.toBlob(resolve, 'image/jpeg', 0.92); });
+  }
+  function updateCamCount() {
+    var n = live().length;
+    $('camCount').textContent = n + '枚';
+    $('camDone').disabled = !n;
+    $('camDone').textContent = n ? '完了（' + n + '）' : '完了';
+  }
+
+  /* ===== 写真の追加・送信キュー（自動で3回まで送り直す） ===== */
+  function take(input) {
+    var files = Array.prototype.slice.call(input.files || []); input.value = '';
+    if (!files.length) return;
+    addFiles(files); setState('review'); render();
+  }
+  function addFiles(files) {
+    files.forEach(function (f) {
+      items.push({ key: ++seq, uid: Date.now().toString(36) + '-' + seq + '-' + Math.random().toString(36).slice(2, 8), file: f, url: URL.createObjectURL(f), status: 'queued', memo: '', account: '' });
+    });
+    $('notice').textContent = '';
+    pump();
+  }
+  function pump() {
+    while (active < parallelNow) {
+      var it = items.filter(function (i) { return i.status === 'queued' && !i.removed; })[0];
+      if (!it) break;
+      sendOne(it);
+    }
+    var waiting = items.some(function (i) { return i.status === 'waiting' && !i.removed; });
+    if (!active && !waiting && finishing) finish();
+  }
+  function sendOne(it) {
+    active++; it.tries = (it.tries || 0) + 1; it.status = 'uploading'; render();
+    var ready = it.sendFile ? Promise.resolve(it.sendFile) : shrink(it.file).then(function (f) { it.sendFile = f; return f; });
+    ready.then(function (f) {
+      return toBase64(f).then(function (data) { return api('upload', { name: f.name, mimeType: f.type || 'image/jpeg', data: data, uid: it.uid }); });
+    }).then(function (res) {
+      it.fileId = res.id; it.status = 'done'; it.err = '';
+      if (++okStreak >= 10) parallelNow = PARALLEL;
+      if (it.removed) api('delete', { id: it.fileId }).catch(function () {});
+    }).catch(function (e) {
+      var msg = (e && e.message) || ''; it.err = msg; okStreak = 0; parallelNow = 1;
+      var hopeless = !e || (!e.temporary && /URL|合言葉|送れます|大きすぎ/.test(msg));
+      if (!hopeless && it.tries < MAX_TRIES && !it.removed) {
+        it.status = 'waiting';
+        setTimeout(function () { if (it.status === 'waiting') { it.status = 'queued'; render(); pump(); } }, RETRY_WAIT_MS[it.tries] || 8000);
+      } else { it.status = 'error'; lastError = msg; }
+    }).then(function () { active--; render(); pump(); });
+  }
+  // 電帳法の目安（A4・200dpi＝約387万画素）をわずかに上回る大きさまで縮め、JPEG画質80%で送る（むんぶ版と同じ）
+  function shrink(file) {
+    if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type || '') || !window.createImageBitmap) return Promise.resolve(file);
+    return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (bmp) {
+      var px = bmp.width * bmp.height;
+      if (px > MAX_DECODE_PIXELS) { bmp.close && bmp.close(); return file; }
+      var w = bmp.width, h = bmp.height;
+      if (px > TARGET_PIXELS) {
+        var s = Math.sqrt(TARGET_PIXELS / px); w = Math.ceil(bmp.width * s); h = Math.ceil(bmp.height * s);
+        while (w * h < A4_200DPI_PIXELS) { w++; h = Math.ceil(bmp.height * w / bmp.width); }
+      }
+      var reduced = w * h < px;
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var ctx = c.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bmp, 0, 0, w, h); bmp.close && bmp.close();
+      return new Promise(function (resolve) {
+        c.toBlob(function (blob) {
+          c.width = c.height = 0;
+          if (!blob || blob.size >= file.size || (!reduced && blob.size > file.size * 0.85)) { resolve(file); return; }
+          resolve(new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }));
+        }, 'image/jpeg', JPEG_QUALITY);
+      });
+    }).catch(function () { return file; });
+  }
+  function remove(key) {
+    var it = find(key); if (!it) return;
+    it.removed = true;
+    if (it.status === 'done' && it.fileId) api('delete', { id: it.fileId }).catch(function () {});
+    URL.revokeObjectURL(it.url);
+    if (!live().length) { reset(); return; }
+    render();
+  }
+  function retry(key) { var it = find(key); if (it) { it.status = 'queued'; it.tries = 0; parallelNow = 1; render(); pump(); } }
+  function find(key) { return items.filter(function (i) { return i.key === key; })[0]; }
+
+  function finish() {
+    var list = live();
+    if (!list.length) { reset(); return; }
+    if (list.some(function (i) { return i.status === 'error'; })) {
+      finishing = false;
+      $('notice').textContent = /URL|合言葉/.test(lastError)
+        ? 'このリンクでは送れません（' + lastError + '）。経理から届いたリンクを開き直してください。'
+        : '送れていない写真があります。！を押して送り直すか、×で取り消してください。' + (lastError ? '（理由：' + lastError + '）' : '');
+      setState('review'); render(); return;
+    }
+    finishing = true; render();
+    if (list.some(function (i) { return i.status !== 'done'; })) return; // 送り終わり次第 pump から呼ばれる
+    var req = api('finish', { items: list.map(function (i) { return { id: i.fileId, memo: i.memo, account: i.account }; }) });
+    var slow = new Promise(function (resolve) { setTimeout(function () { resolve('slow'); }, FINISH_WAIT_MS); });
+    Promise.race([req, slow]).then(function () {
+      finishing = false;
+      $('doneTitle').textContent = list.length + '枚を送信しました';
+      items.forEach(function (i) { URL.revokeObjectURL(i.url); }); items = [];
+      setState('done');
+    }).catch(function () { finishing = false; setState('error'); });
+  }
+  function reset() {
+    items.forEach(function (i) { URL.revokeObjectURL(i.url); });
+    items = []; finishing = false; $('notice').textContent = ''; setState('idle');
+  }
+
+  /* ===== 確認画面 ===== */
+  function render() {
+    var list = live();
+    var sending = list.filter(function (i) { return i.status === 'queued' || i.status === 'uploading' || i.status === 'waiting'; }).length;
+    $('rvTitle').textContent = '社長カードの領収書 ' + list.length + '枚' + (sending ? '（送信中 ' + sending + '枚）' : '');
+    $('submit').textContent = finishing ? '送信中…' : '社長カードの領収書として送る（' + list.length + '枚）';
+    $('submit').disabled = finishing || !list.length;
+    if (document.body.dataset.state === 'camera') { updateCamCount(); return; }
+    var box = $('cards');
+    // カードは作り直さず、状態だけ更新する（入力中のメモや科目の選択が消えないように）
+    Array.prototype.slice.call(box.children).forEach(function (c) {
+      if (!list.some(function (i) { return String(i.key) === c.dataset.key; })) box.removeChild(c);
+    });
+    list.forEach(function (i, n) {
+      var card = box.querySelector('.card[data-key="' + i.key + '"]');
+      if (!card) { card = makeCard(i); box.appendChild(card); }
+      card.className = 'card ' + i.status;
+      card.querySelector('.num').textContent = (n + 1) + '枚目';
+      var old = card.querySelector('.st'), st;
+      if (old && old.dataset.s === i.status) return;
+      if (i.status === 'error') {
+        st = document.createElement('button'); st.type = 'button'; st.textContent = '!';
+        st.setAttribute('aria-label', '送り直す'); st.onclick = function () { retry(i.key); };
+      } else {
+        st = document.createElement('div'); st.innerHTML = i.status === 'done' ? ICON_OK : '<div class="mini-spin"></div>';
+      }
+      st.className = 'st'; st.dataset.s = i.status;
+      var th = card.querySelector('.thumb');
+      if (old) th.replaceChild(st, old); else th.appendChild(st);
+    });
+  }
+  function makeCard(i) {
+    var card = document.createElement('div'); card.dataset.key = String(i.key);
+    var isPdf = (i.file.type || '').indexOf('pdf') >= 0;
+    var th = document.createElement('div'); th.className = 'thumb';
+    if (isPdf) { var d = document.createElement('div'); d.className = 'pdf'; d.textContent = 'PDF'; th.appendChild(d); }
+    else { var img = document.createElement('img'); img.alt = '撮影した領収書'; img.src = i.url; th.appendChild(img); }
+    var del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = '×';
+    del.setAttribute('aria-label', 'この写真を取り消す'); del.onclick = function () { remove(i.key); };
+    th.appendChild(del);
+    var fields = document.createElement('div'); fields.className = 'fields';
+    var num = document.createElement('div'); num.className = 'num';
+    var lb2 = document.createElement('label'); lb2.textContent = '勘定科目（任意）'; lb2.htmlFor = 'acct' + i.key;
+    var sel = document.createElement('select'); sel.id = 'acct' + i.key;
+    var o0 = document.createElement('option'); o0.value = ''; o0.textContent = '選ばない'; sel.appendChild(o0);
+    ACCOUNTS.forEach(function (a) { var o = document.createElement('option'); o.value = a; o.textContent = a; sel.appendChild(o); });
+    sel.value = i.account || ''; sel.onchange = function () { i.account = sel.value; };
+    var lb = document.createElement('label'); lb.textContent = 'メモ（任意）'; lb.htmlFor = 'memo' + i.key;
+    var ta = document.createElement('textarea'); ta.id = 'memo' + i.key;
+    ta.placeholder = '例：〇〇社と会食 4名'; ta.maxLength = 200; ta.value = i.memo; ta.dataset.key = String(i.key);
+    ta.oninput = function () { i.memo = ta.value; };
+    fields.appendChild(num); fields.appendChild(lb2); fields.appendChild(sel); fields.appendChild(lb); fields.appendChild(ta);
+    card.appendChild(th); card.appendChild(fields);
+    return card;
+  }
+  function toBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(',')[1]); };
+      r.onerror = function () { reject(new Error('写真を読み込めませんでした')); };
+      r.readAsDataURL(file);
+    });
+  }
+</script>
+</body>
+</html>
